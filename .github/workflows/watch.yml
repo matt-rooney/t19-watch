@@ -1,0 +1,44 @@
+# Every five minutes: probe every site from outside Vercel, and if the T19
+# Monitor itself has stopped, open an issue on this repo (GitHub notifies the
+# owner by email and in the mobile app). It closes the issue when the Monitor
+# is back. No secret: the run proves itself with the token GitHub mints for it.
+name: watch
+on:
+  schedule: [{ cron: '*/5 * * * *' }]
+  workflow_dispatch: {}
+permissions: { contents: read, id-token: write, issues: write }
+concurrency: { group: watch, cancel-in-progress: false }
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 22 }
+      - name: identity (GitHub's token for this run, audience t19digital.co.uk)
+        run: |
+          tok=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=t19digital.co.uk" | jq -r .value)
+          echo "::add-mask::$tok"
+          echo "T19_WATCH_KEY=$tok" >> "$GITHUB_ENV"
+      - name: watch
+        shell: bash
+        run: |
+          set -o pipefail
+          node watch.mjs 2>&1 | tee out.txt
+      - name: tell the owner the Monitor needs attention
+        if: failure()
+        env: { GH_TOKEN: "${{ github.token }}", OWNER: "${{ github.repository_owner }}" }
+        run: |
+          open=$(gh issue list --state open --search 'in:title "T19 Monitor needs attention"' --json number --jq '.[0].number')
+          if [ -z "$open" ]; then
+            { echo "@$OWNER the outside watcher found a problem with the T19 Monitor at $(date -u '+%H:%M UTC %d %b'):"; echo; echo '```'; grep '✗' out.txt || tail -5 out.txt; echo '```'; echo; echo "This closes by itself when a later run is clean."; } > body.md
+            gh issue create --title "T19 Monitor needs attention" --body-file body.md
+          fi
+      - name: close the issue once the Monitor is back
+        if: success()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          for n in $(gh issue list --state open --search 'in:title "T19 Monitor needs attention"' --json number --jq '.[].number'); do
+            gh issue close "$n" --comment "Back: a clean run at $(date -u '+%H:%M UTC %d %b')."
+          done
