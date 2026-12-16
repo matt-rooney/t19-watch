@@ -1,0 +1,27 @@
+# Every fifteen minutes: run the browser journeys that are due (plain-HTTP
+# journeys run on T19 itself). A browser is installed only when one is due.
+# No secret: the run proves itself with the token GitHub mints for it.
+name: journeys
+on:
+  schedule: [{ cron: '*/15 * * * *' }]
+  workflow_dispatch: {}
+permissions: { contents: read, id-token: write }
+concurrency: { group: journeys, cancel-in-progress: false }
+jobs:
+  journeys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 22 }
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with: { path: ~/.cache/ms-playwright, key: pw-1.55.0 }
+      - name: identity (GitHub's token for this run, audience t19digital.co.uk)
+        run: |
+          tok=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=t19digital.co.uk" | jq -r .value)
+          echo "::add-mask::$tok"
+          echo "T19_WATCH_KEY=$tok" >> "$GITHUB_ENV"
+      - run: node journeys.mjs
+        env:
+          SECRETS_JSON: ${{ toJSON(secrets) }}
