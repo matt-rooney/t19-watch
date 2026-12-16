@@ -1,0 +1,8 @@
+{
+  "name": "t19-watch",
+  "private": true,
+  "type": "module",
+  "description": "The outside watcher for the T19 monitor: probes every site from GitHub's network and runs the user journeys.",
+  "dependencies": { "playwright": "1.55.1" },
+  "engines": { "node": ">=20" }
+}
