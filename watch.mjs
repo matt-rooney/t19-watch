@@ -17,7 +17,8 @@
 const T19 = process.env.T19_URL || 'https://www.t19digital.co.uk';
 const KEY = process.env.T19_WATCH_KEY;
 const REGION = process.env.RUNNER_REGION || 'github-actions';
-const STALE_MIN = 20;
+/* the Monitor checks every 15 minutes: two missed checks and a little room (lib/db-quiet.js STOPPED_MIN) */
+const STALE_MIN = 35;
 
 const j = async (path, opts = {}) => {
   const r = await fetch(T19 + path, { ...opts, headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/json', 'user-agent': 'T19Watch/1', ...(opts.headers || {}) }, signal: AbortSignal.timeout(20000) });
@@ -50,7 +51,8 @@ if (!KEY) { console.error('No token: the workflow mints one from GitHub (permiss
 /* is the monitor itself alive? */
 try {
   const c = await (await fetch(T19 + '/api/ext?what=clock', { signal: AbortSignal.timeout(20000) })).json();
-  const age = c.lastTick ? (Date.now() - c.lastTick) / 60000 : Infinity;
+  /* stoppedMs leaves out the Monitor's planned night pause; an older Monitor gives only lastTick */
+  const age = Number.isFinite(c.stoppedMs) ? c.stoppedMs / 60000 : c.lastTick ? (Date.now() - c.lastTick) / 60000 : Infinity;
   console.log(`T19 monitor last ran ${age === Infinity ? 'never' : Math.round(age) + ' min ago'}`);
   if (age > STALE_MIN) problems.push(`The T19 monitor has not run for ${age === Infinity ? 'ever' : Math.round(age) + ' minutes'} — check Vercel → t19 → Cron Jobs and the function logs.`);
 } catch (e) { problems.push('Could not reach the T19 monitor at all: ' + e.message); }
